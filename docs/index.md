@@ -23,7 +23,12 @@ A procurement officer asks about a £15,000 purchase from supplier 884. The assi
 
 ## Build progress
 
-**First milestone:** Build the local FastAPI service and a browser page for supplier lookup. Policy search, Foundry integration and Azure deployment are planned.
+**Latest milestone:** The FastAPI supplier-risk service and browser lookup page are deployed at [au-supplier-risk-dev.azurewebsites.net](https://au-supplier-risk-dev.azurewebsites.net/). Policy search and Foundry integration are planned.
+
+Try these supplier IDs:
+
+- Enter `884` to get Northbridge Software, risk score `28`, and tier `low`.
+- Enter `999` to get `Supplier not found`.
 
 ## LinkedIn series
 
