@@ -16,14 +16,12 @@ Microsoft Foundry orchestrates the assistant. The target design routes tool call
 
 ## Project status and roadmap
 
-The project is starting with the repository and public case study. The first implementation milestone is a local FastAPI supplier-risk API and a browser lookup page in `apps/supplier-risk/`.
+The first implementation milestone is complete: a local, read-only FastAPI supplier-risk API and browser lookup page with fictional data. See the [supplier-risk app README](apps/supplier-risk/README.md) for setup and tests.
 
-1. Build and test the local supplier-risk service with fictional records.
+1. **Complete:** Build and test the local supplier-risk service with fictional records.
 2. Build policy retrieval using sample procurement documents.
 3. Deploy the backends and connect the tools to Foundry through APIM.
 4. Verify access controls, failure handling and answer quality.
-
-The supplier-risk app README will contain local setup and test commands once the first milestone lands.
 
 ## Project site
 
