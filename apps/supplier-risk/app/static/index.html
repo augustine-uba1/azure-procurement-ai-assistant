@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Supplier risk lookup</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+    label { display: block; font-weight: bold; margin-bottom: .5rem; }
+    input, button { font: inherit; padding: .5rem; }
+    button { cursor: pointer; }
+    #result { margin-top: 1.5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Supplier risk lookup</h1>
+    <p>Look up fictional supplier risk data.</p>
+    <form id="lookup-form" novalidate>
+      <label for="supplier-id">Supplier ID</label>
+      <input id="supplier-id" name="supplier_id" type="text" inputmode="numeric" value="884" required>
+      <button type="submit">Look up</button>
+    </form>
+    <p id="result" role="status" aria-live="polite"></p>
+  </main>
+  <script>
+    const form = document.getElementById("lookup-form");
+    const input = document.getElementById("supplier-id");
+    const result = document.getElementById("result");
+    const button = form.querySelector("button");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (button.disabled) return;
+      const id = input.value.trim();
+      if (!/^[0-9]+$/.test(id) || !/[1-9]/.test(id)) {
+        result.textContent = "Enter a positive integer supplier ID.";
+        return;
+      }
+
+      button.disabled = true;
+      result.textContent = "Loading supplier risk...";
+      try {
+        const response = await fetch(`/suppliers/${encodeURIComponent(id)}/risk-score`);
+        if (response.status === 404) {
+          result.textContent = "Supplier not found.";
+        } else if (!response.ok) {
+          result.textContent = "Service error. Please try again.";
+        } else {
+          const supplier = await response.json();
+          result.textContent = `${supplier.supplier_name}: ${supplier.risk_tier} risk, score ${supplier.risk_score}/100.`;
+        }
+      } catch {
+        result.textContent = "Service error. Please try again.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
