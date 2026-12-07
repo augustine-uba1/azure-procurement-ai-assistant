@@ -18,6 +18,8 @@ Microsoft Foundry orchestrates the assistant. The target design routes tool call
 
 The first implementation milestone is complete: a local, read-only FastAPI supplier-risk API and browser lookup page with fictional data. See the [supplier-risk app README](apps/supplier-risk/README.md) for setup and tests.
 
+The [policy search MCP server](apps/policy-search-mcp/README.md) provides local setup, tests, and an Azure Container Apps deployment runbook.
+
 1. **Complete:** Build and test the local supplier-risk service with fictional records.
 2. Build policy retrieval using sample procurement documents.
 3. Deploy the backends and connect the tools to Foundry through APIM.
