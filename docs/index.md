@@ -4,34 +4,37 @@ title: Azure Procurement AI Assistant
 
 # Azure Procurement AI Assistant
 
-**Can an AI assistant tell me whether a £15,000 software purchase requires VP sign-off?**
+**Does a £15,000 software purchase require VP sign-off?**
 
-This case study walks through the target architecture for a governed procurement assistant on Azure.
+This case study shows how an AI assistant can use procurement policy and supplier risk data to explain an approval decision. The authorised approver makes the final decision.
 
 ## The scenario
 
-A procurement officer asks about a £15,000 purchase from supplier 884. The assistant needs two pieces of evidence: the applicable procurement policy and the supplier’s current risk status. In this fictional example, the supplier is low risk, and the policy requires VP sign-off above £10,000. The assistant cites the relevant clause and explains the next step. The approval stays with the authorised person.
+A procurement officer asks about a £15,000 software purchase from supplier `884`. In this fictional example, the supplier is low risk and the policy requires VP sign-off for software purchases over £10,000. The assistant should cite the policy clause, report the supplier’s risk tier and explain how to route the purchase for approval.
 
-## The target design
+## Architecture and build progress
 
-| Component | Responsibility |
-| --- | --- |
-| Microsoft Foundry | Orchestrates the assistant and its tool calls |
-| Azure API Management | Provides the gateway for access to MCP tools |
-| Azure AI Search and a custom MCP server | Retrieve relevant procurement policy clauses |
-| FastAPI supplier-risk service | Returns a fictional supplier risk score via a read-only REST endpoint, which APIM exposes as an MCP tool |
+| Component | Responsibility | Status |
+| --- | --- | --- |
+| FastAPI on Azure App Service | Provides a read-only supplier risk API and a browser lookup page. | Deployed |
+| Custom MCP server and Azure AI Search | Searches sample procurement policies and returns up to three ranked excerpts with source filenames. | Implemented and merged into `main`, with an Azure Container Apps deployment runbook |
+| Azure API Management | Provides the gateway for tool access and exposes the supplier lookup as an MCP tool. | Planned |
+| Microsoft Foundry | Calls both tools and uses their results to explain the approval route. | Planned |
 
-## Build progress
+**Next milestone**  
+Deploy the policy-search MCP server to Azure Container Apps, connect both tools to Foundry through APIM, and verify the end-to-end response for the £15,000 scenario and for cases where evidence is missing.
 
-**Latest milestone:** The FastAPI supplier-risk service and browser lookup page are deployed at [au-supplier-risk-dev.azurewebsites.net](https://au-supplier-risk-dev.azurewebsites.net/). Policy search and Foundry integration are planned.
+[View the merged policy-search implementation](https://github.com/augustine-uba1/azure-procurement-ai-assistant/pull/4)
 
-Try these supplier IDs:
+## Try the supplier lookup
 
-- Enter `884` to get Northbridge Software, risk score `28`, and tier `low`.
-- Enter `999` to get `Supplier not found`.
+- Enter `884` to see Northbridge Software, risk score `28`, and tier `low`.
+- Enter `999` to see `Supplier not found`.
+
+[Open the supplier risk demo](https://au-supplier-risk-dev.azurewebsites.net/)
 
 ## LinkedIn series
 
-I’ll start with a walkthrough of the complete target architecture. Short follow-up conversations with subject matter experts will cover architecture decisions, security, infrastructure, tool development, governance and operations.
+The series starts with a walkthrough of the target architecture. Short follow-up conversations with subject matter experts will cover tool development, infrastructure, security, governance and operations.
 
 [View the source repository](https://github.com/augustine-uba1/azure-procurement-ai-assistant)
