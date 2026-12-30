@@ -82,11 +82,22 @@ actual indexed text.
 
 ## Azure Container Apps deployment runbook
 
-Redeploy the **existing** development app in Central US from merged `origin/main`.
-Run the blocks in order from the repository root in one VS Code Git Bash terminal.
+Use this runbook to redeploy the existing development app in Central US from
+the latest commit on `origin/main`.
+
+In VS Code, open a Git Bash terminal at the repository root.
+**Run the Azure CLI and Git Bash commands in sections 1–5 in order.**
+Start with section 1 and check each command's output before continuing.
+Keep the same terminal open throughout. Later commands reuse variables
+such as `$rg` and `$app` and the `az_value` function defined in section 1.
+
 Use Azure CLI with `az containerapp` support. You need permission to inspect the
 resources and index schema, run ACR builds, read image metadata, update the app,
 read logs and execute a command in its replica. Local Docker is optional.
+
+The MCP server listens on `0.0.0.0:8000` inside the container. Keep the
+Container Apps target port and the HTTP liveness probe port set to **8000**.
+The image update in section 4 preserves both settings.
 
 **Keep ingress internal.** The app uses managed identity to pull the image and
 query Search. It does not authenticate MCP callers. Never enable public ingress
