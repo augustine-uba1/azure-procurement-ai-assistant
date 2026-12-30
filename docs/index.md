@@ -17,12 +17,12 @@ A procurement officer asks about a £15,000 software purchase from supplier `884
 | Component | Responsibility | Status |
 | --- | --- | --- |
 | FastAPI on Azure App Service | Provides a read-only supplier risk API and a browser lookup page. | Deployed |
-| Custom MCP server and Azure AI Search | Searches sample procurement policies and returns up to three ranked excerpts with source filenames. | Implemented and merged into `main`, with an Azure Container Apps deployment runbook |
+| Custom MCP server and Azure AI Search | Searches sample procurement policies and returns up to three ranked excerpts with source filenames. | Deployed to Azure Container Apps with internal ingress. Verified that the server can query Azure AI Search using managed identity. |
 | Azure API Management | Provides the gateway for tool access and exposes the supplier lookup as an MCP tool. | Planned |
 | Microsoft Foundry | Calls both tools and uses their results to explain the approval route. | Planned |
 
 **Next milestone**  
-Deploy the policy-search MCP server to Azure Container Apps, connect both tools to Foundry through APIM, and verify the end-to-end response for the £15,000 scenario and for cases where evidence is missing.
+Connect both tools to Microsoft Foundry through Azure API Management. Verify that the assistant cites the correct policy clause for the £15,000 scenario and explains when evidence is missing.
 
 [View the merged policy-search implementation](https://github.com/augustine-uba1/azure-procurement-ai-assistant/pull/4)
 
