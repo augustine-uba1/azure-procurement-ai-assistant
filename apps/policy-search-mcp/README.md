@@ -82,89 +82,205 @@ actual indexed text.
 
 ## Azure Container Apps deployment runbook
 
-Deployment, publishing, APIM, and Foundry integration are later steps; the
-following uses existing Azure resources. The container listens on
-`0.0.0.0:8000`; use **8000** as the Container Apps target port.
+Redeploy the **existing** development app in Central US from merged `origin/main`.
+Run the blocks in order from the repository root in one VS Code Git Bash terminal.
+Use Azure CLI with `az containerapp` support. You need permission to inspect the
+resources and index schema, run ACR builds, read image metadata, update the app,
+read logs and execute a command in its replica. Local Docker is optional.
 
-**Security:** This milestone does not authenticate MCP callers. Do not expose
-it publicly or treat a managed identity as client authentication. Use internal
-ingress and trusted network access for the smoke test; add a proper
-authentication/authorization boundary before wider access. Search documents
-and queries may be sensitive.
+**Keep ingress internal.** The app uses managed identity to pull the image and
+query Search. It does not authenticate MCP callers. Never enable public ingress
+for testing or put keys, tokens or full policy text in logs or pull requests.
 
-From the repository root in Git Bash, build and push remotely using an existing
-Azure Container Registry (ACR); local Docker is optional:
+### 1. Confirm the development target
+
+Run `az login` if needed. Check the subscription name and ID before continuing.
+If necessary, select the development subscription with
+`az account set --subscription "<subscription-id>"` and check again.
 
 ```bash
-acr_name="<existing-acr-name>"
-image_tag="$(git rev-parse --short HEAD)"
+# Prevent Git Bash from rewriting Azure resource IDs and container paths.
+export MSYS_NO_PATHCONV=1
+az account show --query '{name:name,id:id,state:state}' -o json
 
-az acr build \
-  --registry "$acr_name" \
-  --image "policy-search-mcp:$image_tag" \
-  --file apps/policy-search-mcp/Dockerfile \
-  apps/policy-search-mcp
+rg=training
+acr=acrprocurementdeva85e6092
+environment=cae-procurement-dev
+app=ca-policy-search-mcp-dev
+identity=id-policy-search-mcp-dev
+search=ragdemoaisearchaub
+
+# Remove Windows carriage returns from single-line CLI values.
+set -o pipefail
+az_value() { az "$@" -o tsv | tr -d '\r'; }
+
+az acr show -g "$rg" -n "$acr" --query '[id,loginServer,roleAssignmentMode]' -o tsv
+az containerapp env show -g "$rg" -n "$environment" --query id -o tsv
+az containerapp show -g "$rg" -n "$app" --query '{
+  environment:properties.managedEnvironmentId,mode:properties.configuration.activeRevisionsMode,
+  registry:properties.configuration.registries[].{server:server,identity:identity},
+  ingress:properties.configuration.ingress,scale:properties.template.scale,
+  container:properties.template.containers[0].{image:image,probes:probes},
+  settings:properties.template.containers[0].env[?starts_with(name, `"AZURE_SEARCH_"`) || name==`"AZURE_CLIENT_ID"`]
+}' -o json
 ```
 
-For an existing Container Apps environment, resource group and Search service,
-the following example uses a **user-assigned** managed identity for both image
-pull and Search access. Fill in the placeholders and export the four Search
-settings above first. The operator needs permission to create the identity,
-assign roles and create a Container App. The registry must permit managed
-identity pulls; for an ABAC-enabled registry use the applicable repository
-reader role instead of `AcrPull`.
+Stop if the app points to a different environment or registry. Confirm the
+`policy-search-mcp` container has internal HTTPS ingress (`external=false`,
+`allowInsecure=false`), target port `8000` and an HTTP liveness probe on
+`/healthz` at port `8000`. Keep single revision mode and both replica limits
+at `1` so stateful MCP sessions stay on the same replica.
+
+### 2. Verify managed identity and Search
 
 ```bash
-resource_group="<resource-group>"
-environment="<existing-container-apps-environment>"
-search_service="<search-service-name>"
-identity_name="<new-identity-name>"
-app_name="<container-app-name>"
+az identity show -g "$rg" -n "$identity" --query '{id:id,clientId:clientId,principalId:principalId}'
+principal=$(az_value identity show -g "$rg" -n "$identity" --query principalId)
+az role assignment list --assignee "$principal" --all --fill-principal-name false \
+  --query '[].[roleDefinitionName,scope]' -o table
 
-az identity create -g "$resource_group" -n "$identity_name"
-identity_id="$(az identity show -g "$resource_group" -n "$identity_name" --query id -o tsv)"
-principal_id="$(az identity show -g "$resource_group" -n "$identity_name" --query principalId -o tsv)"
-client_id="$(az identity show -g "$resource_group" -n "$identity_name" --query clientId -o tsv)"
-acr_id="$(az acr show -n "$acr_name" --query id -o tsv)"
-acr_server="$(az acr show -n "$acr_name" --query loginServer -o tsv)"
-search_id="$(az search service show -g "$resource_group" -n "$search_service" --query id -o tsv)"
-
-az role assignment create --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal \
-  --role AcrPull --scope "$acr_id"
-az role assignment create --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal \
-  --role "Search Index Data Reader" --scope "$search_id/indexes/$AZURE_SEARCH_INDEX_NAME"
-
-# Allow role assignments to propagate before creating the app.
-az containerapp create -g "$resource_group" -n "$app_name" \
-  --environment "$environment" \
-  --image "$acr_server/policy-search-mcp:$image_tag" \
-  --user-assigned "$identity_id" \
-  --registry-server "$acr_server" --registry-identity "$identity_id" \
-  --ingress internal --target-port 8000 --min-replicas 1 --max-replicas 1 \
-  --env-vars "AZURE_CLIENT_ID=$client_id" \
-    "AZURE_SEARCH_ENDPOINT=$AZURE_SEARCH_ENDPOINT" \
-    "AZURE_SEARCH_INDEX_NAME=$AZURE_SEARCH_INDEX_NAME" \
-    "AZURE_SEARCH_CONTENT_FIELD=$AZURE_SEARCH_CONTENT_FIELD" \
-    "AZURE_SEARCH_SOURCE_FIELD=$AZURE_SEARCH_SOURCE_FIELD"
+endpoint="https://$search.search.windows.net"
+index=procurement-policies-multi-model-rag
+az rest --method get --resource https://search.azure.com \
+  --url "$endpoint/indexes/$index?api-version=2025-09-01" \
+  --query "{index:name,fields:fields[?name=='content_text' || name=='document_title'].[name,type,searchable,retrievable]}"
 ```
 
-Use the Search service's actual resource group in `az search service show` if
-it differs. `AZURE_CLIENT_ID` selects the user-assigned identity for Azure
-Identity; the four Search settings are not credentials. The single replica
-keeps stateful MCP sessions on the same instance. Configure an HTTP liveness
-probe on port 8000 and path `/healthz` in the Container App's container
-settings; it must not depend on Search availability.
+The registry identity must match the user-assigned identity resource ID.
+Reuse its `AcrPull` assignment on this RBAC registry and `Search Index Data Reader`
+on the Search service's `/indexes/procurement-policies-multi-model-rag` scope.
+The schema check uses your CLI account. The app only needs to query the index.
 
-Obtain the internal FQDN and, from a client with network access to the
-environment, check liveness and connect an MCP client to the HTTPS endpoint:
+Confirm the deployed settings match the following values. Both fields should
+be retrievable strings and `content_text` must be searchable.
+
+| App setting | Expected value |
+| --- | --- |
+| `AZURE_CLIENT_ID` | `clientId` from `az identity show` |
+| `AZURE_SEARCH_ENDPOINT` | `https://ragdemoaisearchaub.search.windows.net` |
+| `AZURE_SEARCH_INDEX_NAME` | `procurement-policies-multi-model-rag` |
+| `AZURE_SEARCH_CONTENT_FIELD` | `content_text` |
+| `AZURE_SEARCH_SOURCE_FIELD` | `document_title` |
+
+Resolve any mismatch before deploying. The image update below preserves the
+existing settings, identity, role assignments and probe.
+
+### 3. Build and verify the image
+
+Export only committed application files to a temporary directory. This keeps
+uncommitted edits, local virtual environments and credentials out of the build.
+Check the output of each block before moving on.
 
 ```bash
-fqdn="$(az containerapp show -g "$resource_group" -n "$app_name" --query properties.configuration.ingress.fqdn -o tsv)"
-curl -i "https://$fqdn/healthz"
+git status --short --branch
+git fetch --no-tags origin main
+git log -1 --oneline origin/main
+```
+
+After confirming the fetch succeeded and the commit is correct, build it.
+
+```bash
+sha=$(git rev-parse origin/main)
+tag=$(git rev-parse --short "$sha")
+image="policy-search-mcp:$tag"
+registry=$(az_value acr show -g "$rg" -n "$acr" --query loginServer)
+echo "Building $registry/$image from $sha"
+
+(
+  set -e
+  root=$(pwd -P)
+  stage=$(mktemp -d "$root/.policy-build.XXXXXXXX")
+  [[ $(cd "$stage" && pwd -P) == "$root"/.policy-build.???????? ]] || exit 1
+  trap 'cd "$root" && rm -rf -- "$stage"' EXIT
+  git archive "$sha" apps/policy-search-mcp | tar -x -C "$stage"
+  cd "$stage"
+  az acr build -g "$rg" -r "$acr" --image "$image" \
+    --file apps/policy-search-mcp/Dockerfile apps/policy-search-mcp \
+    --no-logs --query '{run:runId,status:status,images:outputImages}' -o json
+)
+az acr repository show -n "$acr" --image "$image" --query '{tag:name,digest:digest}' -o json
+```
+
+Require a successful build and matching digests in both outputs. A pre-existing
+tag alone does not prove this build succeeded. Record the commit, tag and digest.
+
+### 4. Update the existing app
+
+```bash
+previous_image=$(az_value containerapp show -g "$rg" -n "$app" \
+  --query 'properties.template.containers[0].image')
+echo "Previous image $previous_image"
+az containerapp update -g "$rg" -n "$app" --container-name policy-search-mcp \
+  --image "$registry/$image" \
+  --query '{latest:properties.latestRevisionName,ready:properties.latestReadyRevisionName,external:properties.configuration.ingress.external}'
+```
+
+Repeat the following checks while the new revision starts. During rollout the
+previous revision may still be ready. Wait until the latest revision is healthy
+with the expected image, 100% traffic and one ready replica.
+
+```bash
+revision=$(az_value containerapp show -g "$rg" -n "$app" --query properties.latestRevisionName)
+az containerapp revision show -g "$rg" -n "$app" --revision "$revision" \
+  --query '{name:name,health:properties.healthState,traffic:properties.trafficWeight,image:properties.template.containers[0].image}'
+az containerapp replica list -g "$rg" -n "$app" --revision "$revision" \
+  --query '[].{replica:name,ready:properties.containers[0].ready,restarts:properties.containers[0].restartCount}'
+az containerapp logs show -g "$rg" -n "$app" --type system --tail 200 \
+  | grep -F "$revision" | grep -E 'PulledImage|Failed|Started container'
+```
+
+### 5. Test the internal endpoint
+
+Run the Python client already installed in the replica against the app's
+internal HTTPS hostname. The short Base64 payload transports multiline Python
+through `az containerapp exec` without shell quoting issues. It contains no secrets.
+
+```bash
+fqdn=$(az_value containerapp show -g "$rg" -n "$app" --query properties.configuration.ingress.fqdn)
 echo "https://$fqdn/mcp"
+payload=$(base64 -w0 <<'PY'
+import asyncio, httpx, json, sys
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+async def check():
+    base = "https://" + sys.argv[1]
+    health = httpx.get(base + "/healthz", timeout=15)
+    assert health.status_code == 200 and health.json() == {"status": "ok"}
+    print("Health OK")
+    async with streamable_http_client(base + "/mcp") as (r, w, _), ClientSession(r, w) as client:
+        await client.initialize()
+        tool = "search_compliance_policies"
+        assert tool in [t.name for t in (await client.list_tools()).tools]
+        print("Tool found", tool)
+        result = await client.call_tool(tool, {"query": "VP of Finance software purchase approval"})
+        assert not result.isError, "Policy query failed"
+        data = result.structuredContent or json.loads(result.content[0].text)
+        hits = [i["excerpt"] for i in data["results"] if i["source_filename"] == "Vendor_Approval_Limits.pdf"]
+        assert any("software" in x.lower() for x in hits), "Missing software policy evidence"
+        print("Vendor_Approval_Limits.pdf matched", len(hits), "excerpts")
+        print("Clause and threshold", any("4.2" in x and "\u00a310,000" in x for x in hits))
+
+asyncio.run(check())
+PY
+)
+az containerapp exec -g "$rg" -n "$app" --revision "$revision" \
+  --container policy-search-mcp \
+  --command "python -c exec(__import__('base64').b64decode('$payload')) $fqdn"
 ```
 
-Choose Streamable HTTP, list the tool and repeat both live queries above.
-Diagnose image pulls and role propagation, Search network access, actual field
-names and index contents if the checks fail. Never paste credentials into
-client configuration or issue comments.
+Require health, tool discovery and a matching excerpt to pass. A healthy
+replica alone cannot verify Search access. The original query can return
+the right PDF while the first highlight cuts off clause 4.2. In this case
+`Clause and threshold` prints `False`.
+
+To check the clause separately, repeat the client block with the query
+argument changed to `{"query": '"VP of Finance"'}`. Check that `Clause and
+threshold` prints `True` for `4.2` and `£10,000`. Keep this diagnostic
+separate from the original result.
+
+For image pull failures, check system events, the registry identity and role
+propagation. For tool errors, check the revision's console logs for
+`ManagedIdentityCredential` and Search response status, then verify index
+permissions, field names and network access. Keep ingress internal even if
+console access fails. Report deployment health and tool verification separately.
